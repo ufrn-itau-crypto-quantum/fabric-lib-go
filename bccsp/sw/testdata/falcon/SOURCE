@@ -1,0 +1,28 @@
+Falcon keys and signatures made by OpenSSL with oqs-provider, used by the
+Falcon tests of bccsp/sw. They are test keys and protect nothing.
+
+Generated on 2026-11-23 with:
+  OpenSSL       4.1.0
+  oqs-provider  0.12.0 (7e9d095aff7967fab9a8ce693e3da5357dc59d58), default build
+  liboqs        0.16.0
+
+Commands, for each ALG in falcon512 falcon1024 falconpadded512 falconpadded1024.
+Each command also gets -provider-path <oqs-provider lib> -provider default -provider oqsprovider.
+  openssl genpkey -algorithm ALG -out ALG/key.pem
+  openssl pkey -in ALG/key.pem -pubout -out ALG/pub.pem
+  openssl pkeyutl -sign -rawin -inkey ALG/key.pem -in msg.bin -out ALG/sig.bin
+
+SHA-256:
+54502f20b37dbc189560c4f0c51e562437a00d01681eab6ee667dcc4ff298e31  msg.bin
+38bbdf8c057a983d7a7302ec30f373d6b57a1cecbab48fabd72f4099934dcad4  falcon512/key.pem
+2aa3b5405ae3d03d370eb78776f41183da18965f34f2bac989c0f659d6623e64  falcon512/pub.pem
+2c81ef2797d4e2c17dc5fa4f52f394a3a3cb39b6969f6ad8ae8829c762d4a961  falcon512/sig.bin
+006cef8447960acc6ac9f68b747e7ff5b121d91f801d9a2c696af44a04d2fb4b  falcon1024/key.pem
+2962741f9f90e1d76c9da17b89cd97d37c50c811e6f102fc34a2b15472b9e394  falcon1024/pub.pem
+40a1e67b67147a9c3727cc5ebe58b646ec4031695be20b0a4a8313b9153b1c5c  falcon1024/sig.bin
+ac6301cdf429112637251c940f0d9167e1ea17464c20f66cbd4533a3d18c48c1  falconpadded512/key.pem
+1ee4ec5422828704d5419899dbf955474c86971bfe5a6c367e4f50b2cb710297  falconpadded512/pub.pem
+471a48eac94a87889f4bb80ceda85d21e5340c21841a9640a41751a803450ad5  falconpadded512/sig.bin
+834f22a27cdd376e839d9859f106b1383157f121b43612fcf56b82038eed98be  falconpadded1024/key.pem
+83ebca6f14ba28a9e0e70c1dad57148fb1775ef56ffd8015bf02d6aab5cbc144  falconpadded1024/pub.pem
+119db698db0293411b686e606b63f9095b632ff3cec37fdcb84b70c591ed1e83  falconpadded1024/sig.bin

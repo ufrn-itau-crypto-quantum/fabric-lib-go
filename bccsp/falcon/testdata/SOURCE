@@ -1,0 +1,18 @@
+The KAT hashes in kat_test.go come from liboqs 0.16.0. The test reproduces the
+output of the liboqs kat_sig program and compares its SHA-256 with these values.
+
+Files read, at https://raw.githubusercontent.com/open-quantum-safe/liboqs/0.16.0/:
+  tests/KATs/sig/kats.json   the "single" and "all" hashes of Falcon-512,
+                             Falcon-1024, Falcon-padded-512, Falcon-padded-1024
+  tests/kat_sig.c            the procedure, and combine_message_signature
+  tests/test_helpers.c       the NIST KAT DRBG seeding and the hex output
+  tests/test_kat.py          the hash is taken over the kat_sig output
+
+SHA-256 of the files, read on 2026-11-23:
+ef53768d8df5a893fa898e20813bbc551b246d286feae24ad74752c9984e822b  tests/KATs/sig/kats.json
+361873e6467c4cc66321d4806b18d5495e30a035e0985ca055f4b45b67bf26d1  tests/kat_sig.c
+05b589717ba5f4229c83f7dcb646eedba070789ba3e504f6f10096064d42d613  tests/test_helpers.c
+a9a263fa2a34b7a12a28b539af756accf7b2b414406a5bef58daf1d6dda644e5  tests/test_kat.py
+
+The hashes show that this package reproduces liboqs 0.16.0. They do not compare
+liboqs with the Falcon round 3 submission.

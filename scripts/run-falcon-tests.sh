@@ -24,7 +24,7 @@ lib_tree=$(git status --porcelain -- bccsp scripts go.mod go.sum vendor | grep -
 record="$lib_dir/$results_dir/${timestamp}_${lib_commit}.jsonl"
 
 status=0
-go test -count=1 -race -json -run '^TestFalcon' ./bccsp/falcon/ > "$record" || status=$?
+go test -count=1 -race -json -run '^TestFalcon' ./bccsp/falcon/ ./bccsp/sw/ ./bccsp/signer/ > "$record" || status=$?
 
 passed=$(grep -cE '"Action":"pass","Package":"[^"]*","Test":' "$record" || true)
 failed=$(grep -cE '"Action":"fail","Package":"[^"]*","Test":' "$record" || true)
