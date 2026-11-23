@@ -7,13 +7,17 @@ SPDX-License-Identifier: Apache-2.0
 package falcon_test
 
 import (
+	"crypto/x509"
+	"encoding/asn1"
 	"encoding/pem"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
 
 	"github.com/hyperledger/fabric-lib-go/bccsp/falcon"
+	"github.com/hyperledger/fabric-lib-go/bccsp/pkixext/pkixexttest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -45,6 +49,45 @@ func readDER(t *testing.T, path string) []byte {
 	raw, err := os.ReadFile(path)
 	require.NoError(t, err)
 	return raw
+}
+
+// TestFalconOQSProviderCertificateInterop has the OpenSSL CLI verify a certificate chain and a
+// CRL issued in Go. It runs only when FALCON_OQSPROVIDER_DIR is set.
+func TestFalconOQSProviderCertificateInterop(t *testing.T) {
+	dir := os.Getenv("FALCON_OQSPROVIDER_DIR")
+	if dir == "" {
+		t.Skip("FALCON_OQSPROVIDER_DIR is not set")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "oqsprovider.so")); err != nil {
+		t.Skipf("no oqsprovider.so in %s", dir)
+	}
+	tmp := t.TempDir()
+	rootKey, interKey := falconKey(t, falcon.Falcon1024), falconKey(t, falcon.FalconPadded1024)
+	root := issue(t, caTemplate("root"), nil, rootKey.PublicKey(), rootKey)
+	inter := issue(t, caTemplate("inter"), root, interKey.PublicKey(), rootKey)
+	leaves := []*x509.Certificate{
+		issue(t, leafTemplate("localhost"), inter, falconKey(t, falcon.Falcon512).PublicKey(), interKey),
+		issue(t, leafTemplate("localhost"), inter, falconKey(t, falcon.FalconPadded512).PublicKey(), interKey),
+	}
+	crl := issueCRL(t, inter, interKey, leaves[1].SerialNumber)
+
+	write := func(name string, data []byte) string {
+		path := filepath.Join(tmp, name)
+		require.NoError(t, os.WriteFile(path, data, 0o600))
+		return path
+	}
+	rootFile := write("root.pem", pkixexttest.PEM(root))
+	interFile := write("inter.pem", pkixexttest.PEM(inter))
+	for i, leaf := range leaves {
+		leafFile := write(fmt.Sprintf("leaf%d.pem", i), pkixexttest.PEM(leaf))
+		out := openssl(t, "verify", "-CAfile", rootFile, "-untrusted", interFile, leafFile)
+		require.Contains(t, string(out), ": OK")
+	}
+	crlDER, err := asn1.Marshal(*crl)
+	require.NoError(t, err)
+	crlFile := write("crl.pem", pem.EncodeToMemory(&pem.Block{Type: "X509 CRL", Bytes: crlDER}))
+	out := openssl(t, "crl", "-in", crlFile, "-CAfile", interFile, "-noout")
+	require.Contains(t, string(out), "verify OK")
 }
 
 // TestFalconOQSProviderInterop checks keys and signatures in both directions against the OpenSSL

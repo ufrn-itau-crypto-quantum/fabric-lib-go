@@ -13,6 +13,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/asn1"
 	"encoding/hex"
 	"encoding/pem"
@@ -277,6 +278,52 @@ func TestFalconBCCSPSigner(t *testing.T) {
 
 	_, err = signer.Sign(rand.Reader, msg, crypto.SHA256)
 	require.Error(t, err)
+}
+
+// The chain made by OpenSSL with oqs-provider; the origin is in ../falcon/testdata/oqs-provider/SOURCE.
+func TestFalconBCCSPImportFromCertificate(t *testing.T) {
+	const chain = "../falcon/testdata/oqs-provider"
+	csp := newCompositeTestCSP(t, t.TempDir())
+	parse := func(name string) *x509.Certificate {
+		cert, err := x509.ParseCertificate(readFalconPEM(t, filepath.Join(chain, name), "CERTIFICATE"))
+		require.NoError(t, err)
+		return cert
+	}
+	inter := parse("inter.pem")
+	interPub, err := csp.KeyImport(inter, &bccsp.X509PublicKeyImportOpts{Temporary: true})
+	require.NoError(t, err)
+
+	for _, name := range []string{"falcon512", "falconpadded512"} {
+		t.Run(name, func(t *testing.T) {
+			leaf := parse("leaf-" + name + ".pem")
+			fromCert, err := csp.KeyImport(leaf, &bccsp.X509PublicKeyImportOpts{Temporary: true})
+			require.NoError(t, err)
+			require.IsType(t, &falconPublicKey{}, fromCert)
+			spki, err := fromCert.Bytes()
+			require.NoError(t, err)
+			require.Equal(t, leaf.RawSubjectPublicKeyInfo, spki)
+
+			priv, err := csp.KeyImport(readFalconPEM(t, filepath.Join(chain, "leaf-"+name+".key"), "PRIVATE KEY"),
+				&bccsp.FalconPrivateKeyImportOpts{Temporary: true})
+			require.NoError(t, err)
+			require.Equal(t, priv.SKI(), fromCert.SKI())
+
+			valid, err := csp.Verify(interPub, leaf.Signature, leaf.RawTBSCertificate, nil)
+			require.NoError(t, err)
+			require.True(t, valid)
+		})
+	}
+
+	truncated, err := asn1.Marshal(struct {
+		Algorithm pkix.AlgorithmIdentifier
+		PublicKey asn1.BitString
+	}{
+		Algorithm: pkix.AlgorithmIdentifier{Algorithm: falcon.Falcon512.OID},
+		PublicKey: asn1.BitString{Bytes: make([]byte, 10), BitLength: 80},
+	})
+	require.NoError(t, err)
+	_, err = csp.KeyImport(&x509.Certificate{RawSubjectPublicKeyInfo: truncated}, &bccsp.X509PublicKeyImportOpts{Temporary: true})
+	require.ErrorContains(t, err, "Invalid Falcon public key in certificate")
 }
 
 func TestFalconBCCSPRejectsOtherKeys(t *testing.T) {

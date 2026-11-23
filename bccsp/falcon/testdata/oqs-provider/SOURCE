@@ -1,0 +1,46 @@
+A Falcon certificate chain and CRL made by OpenSSL with oqs-provider, used by
+the certificate tests of bccsp/falcon. The keys are test keys and protect
+nothing. The certificates are valid for 36500 days from 2026-11-23.
+
+Generated on 2026-11-23 with:
+  OpenSSL       4.1.0
+  oqs-provider  0.12.0 (7e9d095aff7967fab9a8ce693e3da5357dc59d58), default build
+  liboqs        0.16.0
+
+Chain:
+  root.pem                  Falcon-1024, self-signed CA, serial chosen by OpenSSL
+  inter.pem                 Falcon-padded-1024 CA, pathlen 0, serial 2, issued by root
+  leaf-falcon512.pem        Falcon-512 leaf for localhost, serial 3, issued by inter
+  leaf-falconpadded512.pem  Falcon-padded-512 leaf for localhost, serial 4, issued by inter
+  crl.pem                   CRL of inter that revokes serial 4
+
+Commands. Each command also gets -provider-path <oqs-provider lib> -provider default -provider oqsprovider.
+  openssl req -x509 -new -newkey falcon1024 -nodes -keyout root.key -subj "/CN=Falcon Fixture Root" \
+      -days 36500 -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign -out root.pem
+  openssl req -new -newkey falconpadded1024 -nodes -keyout inter.key -subj "/CN=Falcon Fixture Intermediate" -out inter.csr
+  openssl x509 -req -in inter.csr -CA root.pem -CAkey root.key -set_serial 2 -days 36500 -extfile inter.ext -out inter.pem
+  for each LEAF in falcon512 (serial 3) and falconpadded512 (serial 4):
+  openssl req -new -newkey LEAF -nodes -keyout leaf-LEAF.key -subj "/CN=localhost" -out leaf-LEAF.csr
+  openssl x509 -req -in leaf-LEAF.csr -CA inter.pem -CAkey inter.key -set_serial SERIAL -days 36500 -extfile leaf.ext -out leaf-LEAF.pem
+  openssl ca -config ca.cnf -revoke leaf-falconpadded512.pem -keyfile inter.key -cert inter.pem
+  openssl ca -config ca.cnf -gencrl -keyfile inter.key -cert inter.pem -out crl.pem
+
+ca.cnf:
+  [ca]
+  default_ca=CA_default
+  [CA_default]
+  database=index.txt
+  crlnumber=crlnumber
+  default_crl_days=36500
+  default_md=default
+
+SHA-256:
+22d6d43bab6fe049354007266bad7839c51389c8d6bf0ef1ed2ba9e8853fd1e5  root.pem
+17c123ff9abdd9c90a2c798cd181bfbc7cbbfc9abc3d4d795f5bd94269ad24fd  inter.pem
+24b23e5def35610e268946b07508f24b62fd00d29c7ecdf2e61d092695fc862f  leaf-falcon512.pem
+68927febebc30311cb73f9c643b9bacd9a9297b799d5ffebb4cae1e32bcfb5b4  leaf-falcon512.key
+bace5b88ff413773cf3fec2b6df69aa3ea5a009d7464baf17b5c1aa6c1729883  leaf-falconpadded512.pem
+f083c53f51828bb882533ef74d9417c4b6ea53c9be59c0d58c60d73edabcb09a  leaf-falconpadded512.key
+88468511b2fabf947a266240e730b98dd9abcb8d97331360382b51f9681a2238  crl.pem
+4aba757d5cf135ac2e894a1872ac35245981b61509704aa227e38b60d2c01834  inter.ext
+76f16357d59aacd533f98cec06f0244397936ff1e0f4a1d04d47b52506309522  leaf.ext

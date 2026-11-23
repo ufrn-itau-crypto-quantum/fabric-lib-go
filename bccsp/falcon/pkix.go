@@ -63,6 +63,20 @@ func ParsePKIXPublicKey(der []byte) (*PublicKey, error) {
 	return ParsePublicKey(ps, spki.PublicKey.Bytes)
 }
 
+// IsPKIXPublicKey reports whether the SubjectPublicKeyInfo carries a Falcon OID, without parsing
+// the key.
+func IsPKIXPublicKey(der []byte) bool {
+	var spki struct {
+		Algorithm pkix.AlgorithmIdentifier
+		PublicKey asn1.RawValue
+	}
+	if _, err := asn1.Unmarshal(der, &spki); err != nil {
+		return false
+	}
+	_, err := ParameterSetByOID(spki.Algorithm.Algorithm)
+	return err == nil
+}
+
 // MarshalPKCS8PrivateKey writes the layout of oqs-provider: version 0, and a privateKey that holds
 // the DER OCTET STRING of the secret key followed by the public key.
 func MarshalPKCS8PrivateKey(sk *PrivateKey) ([]byte, error) {
