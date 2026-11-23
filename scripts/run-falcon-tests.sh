@@ -7,7 +7,8 @@
 # Runs the Falcon tests of fabric-lib-go, fabric-ca and fabric with the race detector in
 # fabric-lib-go, and appends one line to test-results/falcon/history.tsv. The oqs-provider
 # interoperability tests run only when FALCON_OQSPROVIDER_DIR names the directory that holds
-# oqsprovider.so.
+# oqsprovider.so. The TLS tests run only when FALCON_GOROOT_TLSEXT names the GOROOT of the go-tlsext
+# toolchain, with the tlsext tag.
 
 set -euo pipefail
 
@@ -41,15 +42,27 @@ status=0
 (cd "$fabric_dir" && PKG_CONFIG_PATH="$fabric_dir/scripts/pkgconfig" \
     go test -count=1 -json -run '^TestFalcon' ./msp/) >> "$record" || status=$?
 
+tlsext=off
+if [ -n "${FALCON_GOROOT_TLSEXT:-}" ]; then
+    tlsext="$(GOROOT="$FALCON_GOROOT_TLSEXT" "$FALCON_GOROOT_TLSEXT/bin/go" env GOVERSION)"
+    tlsgo() {
+        GOROOT="$FALCON_GOROOT_TLSEXT" GOTOOLCHAIN=local PKG_CONFIG_PATH="$(pwd)/scripts/pkgconfig" \
+            "$FALCON_GOROOT_TLSEXT/bin/go" test -count=1 -json -tags tlsext "$@"
+    }
+    (cd "$lib_dir" && tlsgo -race -run '^TestFalcon' ./bccsp/falcon/) >> "$record" || status=$?
+    (cd "$ca_dir" && tlsgo -run '^TestFalconTLS' ./lib/) >> "$record" || status=$?
+    (cd "$fabric_dir" && tlsgo -run '^TestFalconTLS' ./internal/pkg/comm/) >> "$record" || status=$?
+fi
+
 passed=$(grep -cE '"Action":"pass","Package":"[^"]*","Test":' "$record" || true)
 failed=$(grep -cE '"Action":"fail","Package":"[^"]*","Test":' "$record" || true)
 skipped=$(grep -cE '"Action":"skip","Package":"[^"]*","Test":' "$record" || true)
 result=$([ "$status" -eq 0 ] && echo PASS || echo FAIL)
 interop=$([ -n "${FALCON_OQSPROVIDER_DIR:-}" ] && echo on || echo off)
 
-printf '%s\tresult=%s\tmodule=fabric-lib-go+fabric-ca+fabric\tcommit=%s\ttree=%s\tca_commit=%s\tca_tree=%s\tfabric_commit=%s\tfabric_tree=%s\tpassed=%s\tfailed=%s\tskipped=%s\tinterop=%s\tgo=%s\tliboqs=%s\trecord=%s\n' \
+printf '%s\tresult=%s\tmodule=fabric-lib-go+fabric-ca+fabric\tcommit=%s\ttree=%s\tca_commit=%s\tca_tree=%s\tfabric_commit=%s\tfabric_tree=%s\tpassed=%s\tfailed=%s\tskipped=%s\tinterop=%s\ttlsext=%s\tgo=%s\tliboqs=%s\trecord=%s\n' \
     "$timestamp" "$result" "$lib_commit" "$lib_tree" "$ca_commit" "$ca_tree" "$fabric_commit" "$fabric_tree" \
-    "$passed" "$failed" "$skipped" "$interop" "$(go env GOVERSION)" \
+    "$passed" "$failed" "$skipped" "$interop" "$tlsext" "$(go env GOVERSION)" \
     "$(PKG_CONFIG_PATH="$lib_dir/scripts/pkgconfig" pkg-config --modversion liboqs)" "$(basename "$record")" \
     | tee -a "$results_dir/history.tsv"
 
