@@ -1,5 +1,10 @@
-The KAT hashes in kat_test.go come from liboqs 0.16.0. The test reproduces the
-output of the liboqs kat_sig program and compares its SHA-256 with these values.
+kat_test.go checks this package against two references.
+
+1. liboqs 0.16.0, all four sets
+
+The liboqs KAT hashes in kat_test.go come from liboqs 0.16.0. The test reproduces
+the output of the liboqs kat_sig program and compares its SHA-256 with these
+values.
 
 Files read, at https://raw.githubusercontent.com/open-quantum-safe/liboqs/0.16.0/:
   tests/KATs/sig/kats.json   the "single" and "all" hashes of Falcon-512,
@@ -14,5 +19,40 @@ ef53768d8df5a893fa898e20813bbc551b246d286feae24ad74752c9984e822b  tests/KATs/sig
 05b589717ba5f4229c83f7dcb646eedba070789ba3e504f6f10096064d42d613  tests/test_helpers.c
 a9a263fa2a34b7a12a28b539af756accf7b2b414406a5bef58daf1d6dda644e5  tests/test_kat.py
 
-The hashes show that this package reproduces liboqs 0.16.0. They do not compare
-liboqs with the Falcon round 3 submission.
+2. Falcon round 3 submission, unpadded sets
+
+The round 3 KAT hashes in kat_test.go are the SHA-256 of the official KAT files.
+The test rebuilds each whole file from the same generator and compares the
+hashes. An official file is the line "# Falcon-512" or "# Falcon-1024", an empty
+line, the 100 records separated by empty lines, and one more empty line at the
+end. The files themselves are not kept here: 1.2 MB and 1.7 MB.
+
+Packages read on 2026-12-02. Both contain .rsp files with the SHA-256 values
+below:
+  https://falcon-sign.info/falcon-round3.zip
+    d625407dbda9e5835f610aaeba1147e029988a6610e0107dfd292033138e1d47
+  https://csrc.nist.gov/CSRC/media/Projects/post-quantum-cryptography/documents/round-3/submissions/Falcon-Round3.zip
+    fd58f0454f6bfb4713734e60b2d2d75d96fbae62d5180fceeef1039df5362f44
+
+KAT files:
+dd75c946fdedef4ec46a2bee7e10c65c9126f1a839b9ced6921fd45f7354b5cd  falcon512-KAT.rsp
+036a0bf5260573cec44977284dfef756cd1143db9961b981bd1fb55828acb20d  falcon1024-KAT.rsp
+
+The .rsp hashes are the reference. A different hash of a package alone, for
+example after a host repacks it, is not a mismatch. To check:
+  unzip -p falcon-round3.zip falcon-round3/KAT/falcon512-KAT.rsp | sha256sum
+  unzip -p Falcon-Round3.zip Falcon/falcon-round3/KAT/falcon512-KAT.rsp | sha256sum
+
+Without the first two lines and the last empty line, these files have the liboqs
+"all" hashes of Falcon-512 and Falcon-1024: liboqs and the submission give the
+same keys and signatures for the unpadded sets.
+
+The padded sets have no round 3 KAT. The specification is
+Supporting_Documentation/falcon.pdf of the package, "Falcon: Fast-Fourier
+Lattice-based Compact Signatures over NTRU", Specification v1.2, 01/10/2020.
+Section 3.11.3 (Signatures) says: "Signatures are then normally padded with
+zeros up to the prescribed length (sbytelen). Verifiers may also support
+unpadded signatures". Section 3.11.6 (NIST API) says of the format that the KAT
+files follow: "There is no signature padding; the signature has a variable
+length." For Falcon-padded-512 and Falcon-padded-1024 the reference is the
+liboqs KAT only.

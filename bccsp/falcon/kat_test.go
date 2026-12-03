@@ -94,6 +94,18 @@ var liboqsKATs = []struct {
 		"907a4931ddc2ce8360478a45f1bffededd6a04015b00233ecd851a62ecba06c1"},
 }
 
+// nistRound3KATs are the SHA-256 values of the KAT/falcon512-KAT.rsp and KAT/falcon1024-KAT.rsp
+// files of the Falcon round 3 submission. The round 3 KATs cover only the unpadded sets: the NIST
+// API packs the signature without padding.
+var nistRound3KATs = []struct {
+	ps     falcon.ParameterSet
+	header byte
+	sha256 string
+}{
+	{falcon.Falcon512, 0x29, "dd75c946fdedef4ec46a2bee7e10c65c9126f1a839b9ced6921fd45f7354b5cd"},
+	{falcon.Falcon1024, 0x2A, "036a0bf5260573cec44977284dfef756cd1143db9961b981bd1fb55828acb20d"},
+}
+
 // signedMessage is combine_message_signature of liboqs tests/kat_sig.c. Unpadded Falcon uses the
 // NIST round 3 layout: signature length minus the nonce (2 bytes, big endian), nonce, message,
 // header byte, compressed signature. Padded Falcon uses signature || message.
@@ -108,7 +120,10 @@ func signedMessage(header byte, msg, sig []byte) []byte {
 	return append(sm, sig[41:]...)
 }
 
-func katOutput(t *testing.T, ps falcon.ParameterSet, header byte, count int) string {
+// katOutput returns the KAT records of counts 0 to count-1 in the NIST .rsp layout, as liboqs
+// kat_sig prints them. It replaces the process-wide liboqs RNG while it runs, so the tests that
+// call it must not run in parallel.
+func katOutput(t *testing.T, ps falcon.ParameterSet, header byte, count int) []byte {
 	entropy := make([]byte, 48)
 	for i := range entropy {
 		entropy[i] = byte(i)
@@ -141,20 +156,38 @@ func katOutput(t *testing.T, ps falcon.ParameterSet, header byte, count int) str
 		require.NoError(t, falcon.Verify(sk.PublicKey(), msg, sig))
 		rng = saved
 	}
-	sum := sha256.Sum256(out.Bytes())
+	return out.Bytes()
+}
+
+func sha256Hex(b []byte) string {
+	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
 }
 
 func TestFalconLiboqsKAT(t *testing.T) {
 	for _, kat := range liboqsKATs {
 		t.Run(kat.ps.Name+"/single", func(t *testing.T) {
-			require.Equal(t, kat.single, katOutput(t, kat.ps, kat.header, 1))
+			require.Equal(t, kat.single, sha256Hex(katOutput(t, kat.ps, kat.header, 1)))
 		})
 		t.Run(kat.ps.Name+"/all", func(t *testing.T) {
 			if testing.Short() {
 				t.Skip("100 vectors per set")
 			}
-			require.Equal(t, kat.all, katOutput(t, kat.ps, kat.header, 100))
+			require.Equal(t, kat.all, sha256Hex(katOutput(t, kat.ps, kat.header, 100)))
+		})
+	}
+}
+
+// TestFalconNISTRound3KAT rebuilds the whole KAT file of the round 3 submission (header line,
+// empty line, records, and an empty last line) and compares its SHA-256 with the official one.
+func TestFalconNISTRound3KAT(t *testing.T) {
+	if testing.Short() {
+		t.Skip("100 vectors per set")
+	}
+	for _, kat := range nistRound3KATs {
+		t.Run(kat.ps.Name, func(t *testing.T) {
+			file := append([]byte("# "+kat.ps.Name+"\n\n"), katOutput(t, kat.ps, kat.header, 100)...)
+			require.Equal(t, kat.sha256, sha256Hex(append(file, '\n')))
 		})
 	}
 }
