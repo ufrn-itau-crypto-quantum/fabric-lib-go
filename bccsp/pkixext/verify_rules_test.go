@@ -55,6 +55,8 @@ type ruleCase struct {
 	// want is the result of VerifyChain, goWant the result of x509.Certificate.Verify on the
 	// classical chain. They differ only where VerifyChain rejects name constraints.
 	want, goWant bool
+	// errContains, when set, is a part of the error of VerifyChain.
+	errContains string
 }
 
 func expired(tpl *x509.Certificate) *x509.Certificate {
@@ -218,6 +220,30 @@ var ruleCases = []ruleCase{
 		},
 	},
 	{
+		name: "leaf signed with ECDSA and SHA-1 by a classical intermediate", errContains: "insecure algorithm",
+		build: func(t *testing.T, k func(*testing.T) crypto.Signer) chainUnderTest {
+			rootKey, interKey := k(t), ecdsaKey(t)
+			root := issueCert(t, caTemplate("root"), nil, rootKey.Public(), rootKey)
+			inter := issueCert(t, caTemplate("inter"), root, interKey.Public(), rootKey)
+			leafTpl := leafTemplate("leaf")
+			leafTpl.SignatureAlgorithm = x509.ECDSAWithSHA1
+			leaf := issueCert(t, leafTpl, inter, ecdsaKey(t).Public(), interKey)
+			return chainUnderTest{leaf: leaf, roots: []*x509.Certificate{root}, intermediates: []*x509.Certificate{inter}}
+		},
+	},
+	{
+		name: "leaf signed with ECDSA and SHA-256 by a classical intermediate", want: true, goWant: true,
+		build: func(t *testing.T, k func(*testing.T) crypto.Signer) chainUnderTest {
+			rootKey, interKey := k(t), ecdsaKey(t)
+			root := issueCert(t, caTemplate("root"), nil, rootKey.Public(), rootKey)
+			inter := issueCert(t, caTemplate("inter"), root, interKey.Public(), rootKey)
+			leafTpl := leafTemplate("leaf")
+			leafTpl.SignatureAlgorithm = x509.ECDSAWithSHA256
+			leaf := issueCert(t, leafTpl, inter, ecdsaKey(t).Public(), interKey)
+			return chainUnderTest{leaf: leaf, roots: []*x509.Certificate{root}, intermediates: []*x509.Certificate{inter}}
+		},
+	},
+	{
 		name: "cross signed loop without a root",
 		build: func(t *testing.T, k func(*testing.T) crypto.Signer) chainUnderTest {
 			keyA, keyB, rootKey := k(t), k(t), k(t)
@@ -252,6 +278,9 @@ func TestVerifyChainRules(t *testing.T) {
 					Roots: c.roots, Intermediates: c.intermediates, KeyUsages: keyUsages,
 				})
 				require.Equal(t, rc.want, err == nil, "VerifyChain: %v", err)
+				if rc.errContains != "" {
+					require.ErrorContains(t, err, rc.errContains)
+				}
 
 				if kind.external {
 					return

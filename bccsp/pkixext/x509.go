@@ -323,7 +323,7 @@ func checkIssuer(child, issuer *x509.Certificate, chain []*x509.Certificate, now
 
 	s, ok := signatureScheme(child)
 	if !ok {
-		return issuer.CheckSignature(child.SignatureAlgorithm, child.RawTBSCertificate, child.Signature)
+		return child.CheckSignatureFrom(issuer)
 	}
 	if keyScheme, ok := schemeOfSPKI(issuer.RawSubjectPublicKeyInfo); !ok || keyScheme != s {
 		return errors.Errorf("Certificate '%s' has a %s signature but the key of issuer '%s' is not %s",
