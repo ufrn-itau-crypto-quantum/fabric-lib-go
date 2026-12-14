@@ -12,6 +12,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/asn1"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -80,6 +81,23 @@ func pathLen(tpl *x509.Certificate, n int) *x509.Certificate {
 func criticalExtension(tpl *x509.Certificate) *x509.Certificate {
 	tpl.ExtraExtensions = []pkix.Extension{{Id: asn1.ObjectIdentifier{1, 3, 9999, 99, 1}, Critical: true, Value: []byte{5, 0}}}
 	return tpl
+}
+
+// directoryNameConstraints returns a non-critical NameConstraints extension that permits only a
+// directoryName, a name type that crypto/x509 does not parse into the constraint fields.
+func directoryNameConstraints(t *testing.T) pkix.Extension {
+	t.Helper()
+	name, err := asn1.Marshal(pkix.Name{CommonName: "allowed"}.ToRDNSequence())
+	require.NoError(t, err)
+	base, err := asn1.Marshal(asn1.RawValue{Class: asn1.ClassContextSpecific, Tag: 4, IsCompound: true, Bytes: name})
+	require.NoError(t, err)
+	subtree, err := asn1.Marshal(asn1.RawValue{Class: asn1.ClassUniversal, Tag: asn1.TagSequence, IsCompound: true, Bytes: base})
+	require.NoError(t, err)
+	permitted, err := asn1.Marshal(asn1.RawValue{Class: asn1.ClassContextSpecific, Tag: 0, IsCompound: true, Bytes: subtree})
+	require.NoError(t, err)
+	value, err := asn1.Marshal(asn1.RawValue{Class: asn1.ClassUniversal, Tag: asn1.TagSequence, IsCompound: true, Bytes: permitted})
+	require.NoError(t, err)
+	return pkix.Extension{Id: asn1.ObjectIdentifier{2, 5, 29, 30}, Value: value}
 }
 
 // threeLevels builds root, intermediate and leaf from the given templates.
@@ -233,6 +251,32 @@ var ruleCases = []ruleCase{
 		build: func(t *testing.T, k func(*testing.T) crypto.Signer) chainUnderTest {
 			inter := caTemplate("inter")
 			inter.PermittedDNSDomains = []string{"example.com"}
+			return threeLevels(t, k, caTemplate("root"), inter, leafTemplate("leaf"))
+		},
+	},
+	{
+		name: "unsupported name constraints in the intermediate", want: false, goWant: true,
+		build: func(t *testing.T, k func(*testing.T) crypto.Signer) chainUnderTest {
+			inter := caTemplate("inter")
+			inter.ExtraExtensions = []pkix.Extension{directoryNameConstraints(t)}
+			return threeLevels(t, k, caTemplate("root"), inter, leafTemplate("leaf"))
+		},
+	},
+	{
+		name: "unsupported name constraints in the root", want: false, goWant: true,
+		build: func(t *testing.T, k func(*testing.T) crypto.Signer) chainUnderTest {
+			root := caTemplate("root")
+			root.ExtraExtensions = []pkix.Extension{directoryNameConstraints(t)}
+			return threeLevels(t, k, root, caTemplate("inter"), leafTemplate("leaf"))
+		},
+	},
+	{
+		name: "critical unsupported name constraints in the intermediate",
+		build: func(t *testing.T, k func(*testing.T) crypto.Signer) chainUnderTest {
+			ext := directoryNameConstraints(t)
+			ext.Critical = true
+			inter := caTemplate("inter")
+			inter.ExtraExtensions = []pkix.Extension{ext}
 			return threeLevels(t, k, caTemplate("root"), inter, leafTemplate("leaf"))
 		},
 	},
@@ -508,5 +552,26 @@ func TestVerifyChainComparesSubjectAltName(t *testing.T) {
 				require.Len(t, chains, tc.chains)
 			})
 		}
+	}
+}
+
+// TestSPKIRejectsTrailingData appends one byte to the SPKI of a registered scheme. The key must no
+// longer be recognized or parsed.
+func TestSPKIRejectsTrailingData(t *testing.T) {
+	for _, kind := range keyKinds {
+		if !kind.external {
+			continue
+		}
+		t.Run(kind.name, func(t *testing.T) {
+			spki := marshalSPKI(t, kind.newKey(t).Public())
+			require.True(t, pkixext.IsExternalPublicKey(spki))
+			_, err := pkixext.ParsePKIXPublicKey(spki)
+			require.NoError(t, err)
+
+			trailing := append(slices.Clone(spki), 0)
+			require.False(t, pkixext.IsExternalPublicKey(trailing))
+			_, err = pkixext.ParsePKIXPublicKey(trailing)
+			require.ErrorIs(t, err, pkixext.ErrNotExternal)
+		})
 	}
 }

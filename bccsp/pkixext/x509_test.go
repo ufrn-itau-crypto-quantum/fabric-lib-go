@@ -232,7 +232,17 @@ func TestRegistry(t *testing.T) {
 	require.False(t, ok)
 
 	require.Panics(t, func() { pkixext.Register(duplicateScheme{s}) })
+	require.Panics(t, func() { pkixext.Register(renamedScheme{s}) })
+	_, ok = pkixext.SchemeByOID(renamedSchemeOID)
+	require.False(t, ok)
 }
+
+var renamedSchemeOID = asn1.ObjectIdentifier{1, 3, 9999, 98, 1}
+
+// renamedScheme has new OIDs and the name of an already registered scheme.
+type renamedScheme struct{ pkixext.Scheme }
+
+func (renamedScheme) OIDs() []asn1.ObjectIdentifier { return []asn1.ObjectIdentifier{renamedSchemeOID} }
 
 // duplicateScheme reuses the OIDs of an already registered scheme.
 type duplicateScheme struct{ pkixext.Scheme }

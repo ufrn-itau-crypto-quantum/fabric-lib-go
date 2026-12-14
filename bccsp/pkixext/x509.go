@@ -325,7 +325,7 @@ func checkIssuer(child, issuer *x509.Certificate, chain []*x509.Certificate, now
 	if !ok {
 		return child.CheckSignatureFrom(issuer)
 	}
-	if keyScheme, ok := schemeOfSPKI(issuer.RawSubjectPublicKeyInfo); !ok || keyScheme != s {
+	if keyScheme, ok := schemeOfSPKI(issuer.RawSubjectPublicKeyInfo); !ok || keyScheme.Name() != s.Name() {
 		return errors.Errorf("Certificate '%s' has a %s signature but the key of issuer '%s' is not %s",
 			child.Subject.CommonName, s.Name(), issuer.Subject.CommonName, s.Name())
 	}
@@ -336,11 +336,14 @@ func checkIssuer(child, issuer *x509.Certificate, chain []*x509.Certificate, now
 	return CheckCertificateSignature(child, issuerPub)
 }
 
+var oidExtensionNameConstraints = asn1.ObjectIdentifier{2, 5, 29, 30}
+
+// hasNameConstraints reports whether cert has the NameConstraints extension, whatever name types it
+// holds, as in crypto/x509.
 func hasNameConstraints(cert *x509.Certificate) bool {
-	return len(cert.PermittedDNSDomains) > 0 || len(cert.ExcludedDNSDomains) > 0 ||
-		len(cert.PermittedIPRanges) > 0 || len(cert.ExcludedIPRanges) > 0 ||
-		len(cert.PermittedEmailAddresses) > 0 || len(cert.ExcludedEmailAddresses) > 0 ||
-		len(cert.PermittedURIDomains) > 0 || len(cert.ExcludedURIDomains) > 0
+	return slices.ContainsFunc(cert.Extensions, func(ext pkix.Extension) bool {
+		return ext.Id.Equal(oidExtensionNameConstraints)
+	})
 }
 
 // checkChainForKeyUsage narrows the requested usages at every certificate with ExtKeyUsage and
