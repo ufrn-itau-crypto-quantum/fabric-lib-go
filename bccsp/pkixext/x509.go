@@ -221,7 +221,7 @@ func buildChains(chain []*x509.Certificate, opts VerifyOptions, now time.Time, s
 		if *sigChecks++; *sigChecks > maxChainSignatureChecks {
 			return chains, errSignatureCheckLimit
 		}
-		if err := checkIssuer(child, root, chain, now, true); err != nil {
+		if err := checkIssuer(child, root, chain, now); err != nil {
 			lastErr = err
 			continue
 		}
@@ -237,7 +237,7 @@ func buildChains(chain []*x509.Certificate, opts VerifyOptions, now time.Time, s
 		if *sigChecks++; *sigChecks > maxChainSignatureChecks {
 			return chains, errSignatureCheckLimit
 		}
-		if err := checkIssuer(child, intermediate, chain, now, false); err != nil {
+		if err := checkIssuer(child, intermediate, chain, now); err != nil {
 			lastErr = err
 			continue
 		}
@@ -303,8 +303,8 @@ func checkCertificate(cert *x509.Certificate, now time.Time) error {
 }
 
 // checkIssuer applies the CA rules to issuer and verifies the signature of child. MaxPathLen counts
-// the intermediates below the issuer and does not apply to a root.
-func checkIssuer(child, issuer *x509.Certificate, chain []*x509.Certificate, now time.Time, isRoot bool) error {
+// the intermediates below the issuer, a root included, as in crypto/x509.
+func checkIssuer(child, issuer *x509.Certificate, chain []*x509.Certificate, now time.Time) error {
 	if err := checkCertificate(issuer, now); err != nil {
 		return err
 	}
@@ -314,7 +314,7 @@ func checkIssuer(child, issuer *x509.Certificate, chain []*x509.Certificate, now
 	if issuer.KeyUsage != 0 && issuer.KeyUsage&x509.KeyUsageCertSign == 0 {
 		return errors.Errorf("Issuer '%s' is not allowed to sign certificates", issuer.Subject.CommonName)
 	}
-	if !isRoot && issuer.MaxPathLen >= 0 && len(chain)-1 > issuer.MaxPathLen {
+	if issuer.MaxPathLen >= 0 && len(chain)-1 > issuer.MaxPathLen {
 		return errors.Errorf("Issuer '%s' allows at most %d intermediate certificates below it", issuer.Subject.CommonName, issuer.MaxPathLen)
 	}
 	if hasNameConstraints(issuer) {

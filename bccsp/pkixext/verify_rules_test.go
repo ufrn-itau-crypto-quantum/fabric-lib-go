@@ -139,6 +139,21 @@ var ruleCases = []ruleCase{
 		},
 	},
 	{
+		name: "root path length zero above an intermediate", errContains: "allows at most 0",
+		build: func(t *testing.T, k func(*testing.T) crypto.Signer) chainUnderTest {
+			return threeLevels(t, k, pathLen(caTemplate("root"), 0), caTemplate("inter"), leafTemplate("leaf"))
+		},
+	},
+	{
+		name: "root path length zero above the leaf", want: true, goWant: true,
+		build: func(t *testing.T, k func(*testing.T) crypto.Signer) chainUnderTest {
+			rootKey := k(t)
+			root := issueCert(t, pathLen(caTemplate("root"), 0), nil, rootKey.Public(), rootKey)
+			leaf := issueCert(t, leafTemplate("leaf"), root, k(t).Public(), rootKey)
+			return chainUnderTest{leaf: leaf, roots: []*x509.Certificate{root}}
+		},
+	},
+	{
 		name: "root path length one above an intermediate", want: true, goWant: true,
 		build: func(t *testing.T, k func(*testing.T) crypto.Signer) chainUnderTest {
 			return threeLevels(t, k, pathLen(caTemplate("root"), 1), caTemplate("inter"), leafTemplate("leaf"))
@@ -150,6 +165,36 @@ var ruleCases = []ruleCase{
 			rootKey, upperKey, lowerKey := k(t), k(t), k(t)
 			root := issueCert(t, caTemplate("root"), nil, rootKey.Public(), rootKey)
 			upper := issueCert(t, pathLen(caTemplate("upper"), 0), root, upperKey.Public(), rootKey)
+			lower := issueCert(t, caTemplate("lower"), upper, lowerKey.Public(), upperKey)
+			leaf := issueCert(t, leafTemplate("leaf"), lower, k(t).Public(), lowerKey)
+			return chainUnderTest{leaf: leaf, roots: []*x509.Certificate{root}, intermediates: []*x509.Certificate{upper, lower}}
+		},
+	},
+	{
+		name: "intermediate anchor with path length zero above the leaf", want: true, goWant: true,
+		build: func(t *testing.T, k func(*testing.T) crypto.Signer) chainUnderTest {
+			c := threeLevels(t, k, pathLen(caTemplate("root"), 1), pathLen(caTemplate("inter"), 0), leafTemplate("leaf"))
+			c.roots = append(c.roots, c.intermediates...)
+			return c
+		},
+	},
+	{
+		name: "intermediate anchor with path length zero above another intermediate", errContains: "allows at most 0",
+		build: func(t *testing.T, k func(*testing.T) crypto.Signer) chainUnderTest {
+			rootKey, upperKey, lowerKey := k(t), k(t), k(t)
+			root := issueCert(t, caTemplate("root"), nil, rootKey.Public(), rootKey)
+			upper := issueCert(t, pathLen(caTemplate("upper"), 0), root, upperKey.Public(), rootKey)
+			lower := issueCert(t, caTemplate("lower"), upper, lowerKey.Public(), upperKey)
+			leaf := issueCert(t, leafTemplate("leaf"), lower, k(t).Public(), lowerKey)
+			return chainUnderTest{leaf: leaf, roots: []*x509.Certificate{upper}, intermediates: []*x509.Certificate{lower}}
+		},
+	},
+	{
+		name: "root without path length above two intermediates", want: true, goWant: true,
+		build: func(t *testing.T, k func(*testing.T) crypto.Signer) chainUnderTest {
+			rootKey, upperKey, lowerKey := k(t), k(t), k(t)
+			root := issueCert(t, caTemplate("root"), nil, rootKey.Public(), rootKey)
+			upper := issueCert(t, caTemplate("upper"), root, upperKey.Public(), rootKey)
 			lower := issueCert(t, caTemplate("lower"), upper, lowerKey.Public(), upperKey)
 			leaf := issueCert(t, leafTemplate("leaf"), lower, k(t).Public(), lowerKey)
 			return chainUnderTest{leaf: leaf, roots: []*x509.Certificate{root}, intermediates: []*x509.Certificate{upper, lower}}
