@@ -229,8 +229,15 @@ func DialTLSContext(cfg *tls.Config, roots []*x509.Certificate) func(ctx context
 // ConfigureServerVerification makes cfg verify client certificates with VerifyTLSPeer against roots
 // instead of crypto/x509. RequireAndVerifyClientCert becomes RequireAnyClientCert and
 // VerifyClientCertIfGiven becomes RequestClientCert, with the verification moved to
-// VerifyPeerCertificate; the VerifyPeerCertificate already in cfg runs afterwards with the verified
-// chains. The other ClientAuth values verify nothing and are left unchanged.
+// VerifyConnection, which also runs when a session is resumed. The VerifyPeerCertificate already in
+// cfg runs afterwards with the verified chains, then the VerifyConnection already in cfg. The other
+// ClientAuth values verify nothing and are left unchanged.
+//
+// Call it after every other change to cfg, and do not replace VerifyConnection afterwards: without
+// it the server accepts any client certificate. A config from GetConfigForClient needs its own call.
+//
+// A resumed session whose chain no longer verifies fails the handshake and does not fall back to a
+// full handshake. The client must drop its session ticket to present a new certificate.
 //
 // A connection state of such a server has no VerifiedChains: every certificate in PeerCertificates
 // was verified during the handshake.
@@ -246,21 +253,31 @@ func ConfigureServerVerification(cfg *tls.Config, roots []*x509.Certificate) {
 	roots = slices.Clone(roots)
 	now := cfg.Time
 	verifyPeer := cfg.VerifyPeerCertificate
+	verifyConnection := cfg.VerifyConnection
 
-	cfg.VerifyPeerCertificate = func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
-		if len(rawCerts) == 0 {
-			return nil
+	cfg.VerifyPeerCertificate = nil
+	cfg.VerifyConnection = func(cs tls.ConnectionState) error {
+		if len(cs.PeerCertificates) > 0 {
+			rawCerts := make([][]byte, len(cs.PeerCertificates))
+			for i, cert := range cs.PeerCertificates {
+				rawCerts[i] = cert.Raw
+			}
+			opts := TLSVerifyOptions{Roots: roots, KeyUsage: x509.ExtKeyUsageClientAuth}
+			if now != nil {
+				opts.CurrentTime = now()
+			}
+			chains, err := VerifyTLSPeer(rawCerts, opts)
+			if err != nil {
+				return errors.WithMessage(err, "Failed to verify the client certificate")
+			}
+			if verifyPeer != nil {
+				if err := verifyPeer(rawCerts, chains); err != nil {
+					return err
+				}
+			}
 		}
-		opts := TLSVerifyOptions{Roots: roots, KeyUsage: x509.ExtKeyUsageClientAuth}
-		if now != nil {
-			opts.CurrentTime = now()
-		}
-		chains, err := VerifyTLSPeer(rawCerts, opts)
-		if err != nil {
-			return errors.WithMessage(err, "Failed to verify the client certificate")
-		}
-		if verifyPeer != nil {
-			return verifyPeer(rawCerts, chains)
+		if verifyConnection != nil {
+			return verifyConnection(cs)
 		}
 		return nil
 	}

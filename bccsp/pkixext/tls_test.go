@@ -267,6 +267,7 @@ func TestConfigureVerificationHandshake(t *testing.T) {
 		pkixext.ConfigureServerVerification(cfg, anchors)
 		require.Equal(t, tls.RequestClientCert, cfg.ClientAuth)
 		require.Nil(t, cfg.VerifyPeerCertificate)
+		require.Nil(t, cfg.VerifyConnection)
 	})
 }
 
@@ -315,4 +316,116 @@ func TestTLSSchemesRecord(t *testing.T) {
 	require.Equal(t, "test-a(0xfe01)", got[0].String())
 	require.Contains(t, pkixext.TLSSchemesLog(), pkixext.TLSSchemesLogPrefix+" ")
 	require.Contains(t, pkixext.TLSSchemesLog(), "test-a(0xfe01), test-b2(0xfe02)")
+}
+
+// resumableHandshake runs one TLS connection in which the client reads one byte from the server,
+// so that it stores the session ticket, and reports whether the session was resumed.
+func resumableHandshake(t *testing.T, client, server *tls.Config) (resumed bool, clientErr, serverErr error) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer ln.Close()
+	done := make(chan error, 1)
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			done <- err
+			return
+		}
+		defer conn.Close()
+		conn.SetDeadline(time.Now().Add(10 * time.Second))
+		srv := tls.Server(conn, server)
+		err = srv.Handshake()
+		if err == nil {
+			_, err = srv.Write([]byte{1})
+		}
+		if err == nil {
+			_, err = srv.Read(make([]byte, 1))
+		}
+		done <- err
+	}()
+	conn, err := net.Dial("tcp", ln.Addr().String())
+	require.NoError(t, err)
+	defer conn.Close()
+	conn.SetDeadline(time.Now().Add(10 * time.Second))
+	cli := tls.Client(conn, client)
+	clientErr = cli.Handshake()
+	if clientErr == nil {
+		_, clientErr = cli.Read(make([]byte, 1))
+	}
+	if clientErr == nil {
+		_, clientErr = cli.Write([]byte{1})
+	}
+	serverErr = <-done
+	return cli.ConnectionState().DidResume, clientErr, serverErr
+}
+
+// TestServerVerificationOnResumption has a client resume its session after the intermediate of its
+// certificate expired, while the leaf is still valid. The server must verify the chain again.
+func TestServerVerificationOnResumption(t *testing.T) {
+	versions := []struct {
+		name    string
+		version uint16
+	}{{"TLS 1.2", tls.VersionTLS12}, {"TLS 1.3", tls.VersionTLS13}}
+	for _, kind := range keyKinds {
+		for _, v := range versions {
+			t.Run(kind.name+"/"+v.name, func(t *testing.T) {
+				rootKey, interKey := kind.newKey(t), kind.newKey(t)
+				root := issueCert(t, caTemplate("tlsroot"), nil, rootKey.Public(), rootKey)
+				interTpl := caTemplate("tlsinter")
+				interTpl.NotBefore = time.Now().Add(-time.Hour)
+				interTpl.NotAfter = time.Now().Add(30 * time.Minute)
+				inter := issueCert(t, interTpl, root, interKey.Public(), rootKey)
+				issueECDSALeaf := func(host string) tls.Certificate {
+					key := ecdsaKey(t)
+					tpl := leafTemplate(host)
+					tpl.DNSNames = []string{host}
+					tpl.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth}
+					leaf := issueCert(t, tpl, inter, key.Public(), interKey)
+					return tls.Certificate{Certificate: [][]byte{leaf.Raw, inter.Raw}, PrivateKey: key, Leaf: leaf}
+				}
+				serverCert := issueECDSALeaf("orderer.org1")
+				clientCert := issueECDSALeaf("peer0.org1")
+
+				clock := time.Now()
+				server := &tls.Config{
+					MinVersion:   v.version,
+					MaxVersion:   v.version,
+					Certificates: []tls.Certificate{serverCert},
+					ClientAuth:   tls.RequireAndVerifyClientCert,
+					Time:         func() time.Time { return clock },
+				}
+				var callbacks int
+				server.VerifyConnection = func(tls.ConnectionState) error {
+					callbacks++
+					return nil
+				}
+				pkixext.ConfigureServerVerification(server, []*x509.Certificate{root})
+				client := &tls.Config{
+					MinVersion:         v.version,
+					MaxVersion:         v.version,
+					ServerName:         "orderer.org1",
+					Certificates:       []tls.Certificate{clientCert},
+					ClientSessionCache: tls.NewLRUClientSessionCache(4),
+				}
+				pkixext.ConfigureClientVerification(client, []*x509.Certificate{root})
+
+				resumed, cErr, sErr := resumableHandshake(t, client, server)
+				require.NoError(t, cErr)
+				require.NoError(t, sErr)
+				require.False(t, resumed)
+
+				resumed, cErr, sErr = resumableHandshake(t, client, server)
+				require.NoError(t, cErr)
+				require.NoError(t, sErr)
+				require.True(t, resumed)
+				require.Equal(t, 2, callbacks)
+
+				clock = clock.Add(45 * time.Minute)
+				resumed, _, sErr = resumableHandshake(t, client, server)
+				require.True(t, resumed)
+				require.ErrorContains(t, sErr, "expired")
+			})
+		}
+	}
 }
