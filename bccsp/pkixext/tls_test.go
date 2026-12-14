@@ -61,7 +61,7 @@ func TestVerifyTLSPeer(t *testing.T) {
 	clientOnly, _ := pki.issueLeaf(t, "client.org1", x509.ExtKeyUsageClientAuth)
 	anchors := []*x509.Certificate{pki.root, pki.inter}
 	serverOpts := func(name string) pkixext.TLSVerifyOptions {
-		return pkixext.TLSVerifyOptions{Roots: anchors, DNSName: name, KeyUsage: x509.ExtKeyUsageServerAuth}
+		return pkixext.TLSVerifyOptions{Roots: anchors, DNSName: name, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
 	}
 
 	t.Run("leaf only, intermediate among the anchors", func(t *testing.T) {
@@ -105,6 +105,9 @@ func TestVerifyTLSPeer(t *testing.T) {
 		}, "expired"},
 		"client certificate used as server": {[][]byte{clientOnly.Raw}, func() pkixext.TLSVerifyOptions {
 			return serverOpts("client.org1")
+		}, "key usage"},
+		"client certificate used as server without a key usage": {[][]byte{clientOnly.Raw}, func() pkixext.TLSVerifyOptions {
+			return pkixext.TLSVerifyOptions{Roots: anchors, DNSName: "client.org1"}
 		}, "key usage"},
 		"hostname mismatch": {[][]byte{leaf.Raw}, func() pkixext.TLSVerifyOptions { return serverOpts("peer1.org1") }, "peer1.org1"},
 		"malformed":         {[][]byte{[]byte("junk")}, func() pkixext.TLSVerifyOptions { return serverOpts("peer0.org1") }, "parse"},
@@ -427,5 +430,49 @@ func TestServerVerificationOnResumption(t *testing.T) {
 				require.ErrorContains(t, sErr, "expired")
 			})
 		}
+	}
+}
+
+// TestVerifyTLSPeerDefaultsToServerAuth verifies certificates that allow one role. Without
+// KeyUsages, only the server certificate is accepted.
+func TestVerifyTLSPeerDefaultsToServerAuth(t *testing.T) {
+	for _, kind := range keyKinds {
+		t.Run(kind.name, func(t *testing.T) {
+			rootKey, interKey := kind.newKey(t), kind.newKey(t)
+			root := issueCert(t, caTemplate("tlsroot"), nil, rootKey.Public(), rootKey)
+			inter := issueCert(t, caTemplate("tlsinter"), root, interKey.Public(), rootKey)
+			issue := func(usage x509.ExtKeyUsage) [][]byte {
+				tpl := leafTemplate("host.org1")
+				tpl.DNSNames = []string{"host.org1"}
+				tpl.ExtKeyUsage = []x509.ExtKeyUsage{usage}
+				leaf := issueCert(t, tpl, inter, ecdsaKey(t).Public(), interKey)
+				return [][]byte{leaf.Raw, inter.Raw}
+			}
+			clientOnly, serverOnly := issue(x509.ExtKeyUsageClientAuth), issue(x509.ExtKeyUsageServerAuth)
+			roots := []*x509.Certificate{root}
+
+			for _, tc := range []struct {
+				name      string
+				rawCerts  [][]byte
+				keyUsages []x509.ExtKeyUsage
+				ok        bool
+			}{
+				{"client only, nil usages", clientOnly, nil, false},
+				{"client only, empty usages", clientOnly, []x509.ExtKeyUsage{}, false},
+				{"server only, nil usages", serverOnly, nil, true},
+				{"client only, client usage", clientOnly, []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}, true},
+				{"client only, server or client usage", clientOnly, []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth}, true},
+				{"client only, any usage", clientOnly, []x509.ExtKeyUsage{x509.ExtKeyUsageAny}, true},
+			} {
+				_, err := pkixext.VerifyTLSPeer(tc.rawCerts, pkixext.TLSVerifyOptions{
+					Roots: roots, DNSName: "host.org1", KeyUsages: tc.keyUsages,
+				})
+				if tc.ok {
+					require.NoError(t, err, tc.name)
+				} else {
+					require.ErrorContains(t, err, "key usage", tc.name)
+				}
+			}
+		})
 	}
 }

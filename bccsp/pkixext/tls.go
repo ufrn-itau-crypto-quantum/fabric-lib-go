@@ -76,13 +76,14 @@ func LoadX509KeyPair(certFile, keyFile string) (tls.Certificate, error) {
 	return X509KeyPair(certPEM, keyPEM)
 }
 
-// TLSVerifyOptions are the options of VerifyTLSPeer. KeyUsage is the role the peer certificate must
-// allow: ServerAuth when verifying a server, ClientAuth when verifying a client.
+// TLSVerifyOptions are the options of VerifyTLSPeer. The chain must allow at least one of
+// KeyUsages: ServerAuth when verifying a server, ClientAuth when verifying a client. As in
+// x509.VerifyOptions, empty means ServerAuth and ExtKeyUsageAny disables the check.
 type TLSVerifyOptions struct {
 	Roots         []*x509.Certificate
 	Intermediates []*x509.Certificate
 	DNSName       string
-	KeyUsage      x509.ExtKeyUsage
+	KeyUsages     []x509.ExtKeyUsage
 	CurrentTime   time.Time
 }
 
@@ -106,7 +107,7 @@ func VerifyTLSPeer(rawCerts [][]byte, opts TLSVerifyOptions) ([][]*x509.Certific
 		Roots:         opts.Roots,
 		Intermediates: append(slices.Clone(opts.Intermediates), certs[1:]...),
 		CurrentTime:   opts.CurrentTime,
-		KeyUsages:     []x509.ExtKeyUsage{opts.KeyUsage},
+		KeyUsages:     opts.KeyUsages,
 	})
 	if err != nil {
 		return nil, err
@@ -180,7 +181,7 @@ func ConfigureClientVerification(cfg *tls.Config, roots []*x509.Certificate) {
 		for i, cert := range cs.PeerCertificates {
 			rawCerts[i] = cert.Raw
 		}
-		opts := TLSVerifyOptions{Roots: roots, DNSName: name, KeyUsage: x509.ExtKeyUsageServerAuth}
+		opts := TLSVerifyOptions{Roots: roots, DNSName: name, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
 		if now != nil {
 			opts.CurrentTime = now()
 		}
@@ -262,7 +263,7 @@ func ConfigureServerVerification(cfg *tls.Config, roots []*x509.Certificate) {
 			for i, cert := range cs.PeerCertificates {
 				rawCerts[i] = cert.Raw
 			}
-			opts := TLSVerifyOptions{Roots: roots, KeyUsage: x509.ExtKeyUsageClientAuth}
+			opts := TLSVerifyOptions{Roots: roots, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
 			if now != nil {
 				opts.CurrentTime = now()
 			}

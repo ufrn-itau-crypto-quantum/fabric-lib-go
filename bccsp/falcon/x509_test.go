@@ -413,12 +413,12 @@ func TestFalconTLSKeyPairAndPeer(t *testing.T) {
 	require.ErrorContains(t, err, "does not match")
 
 	chains, err := pkixext.VerifyTLSPeer(pair.Certificate, pkixext.TLSVerifyOptions{
-		Roots: []*x509.Certificate{root}, DNSName: "localhost", KeyUsage: x509.ExtKeyUsageServerAuth,
+		Roots: []*x509.Certificate{root}, DNSName: "localhost", KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 	})
 	require.NoError(t, err)
 	require.Equal(t, []*x509.Certificate{leaf, inter, root}, chains[0])
 	_, err = pkixext.VerifyTLSPeer(pair.Certificate, pkixext.TLSVerifyOptions{
-		Roots: []*x509.Certificate{root}, DNSName: "other.host", KeyUsage: x509.ExtKeyUsageServerAuth,
+		Roots: []*x509.Certificate{root}, DNSName: "other.host", KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 	})
 	require.Error(t, err)
 }
