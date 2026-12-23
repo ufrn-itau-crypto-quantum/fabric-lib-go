@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/hyperledger/fabric-lib-go/bccsp/composite"
+	"github.com/hyperledger/fabric-lib-go/bccsp/falcon"
 	"github.com/hyperledger/fabric-lib-go/bccsp/pkixext"
 	"github.com/hyperledger/fabric-lib-go/bccsp/slhdsa"
 	"github.com/stretchr/testify/require"
@@ -45,6 +46,8 @@ func marshalSPKI(t *testing.T, pub crypto.PublicKey) []byte {
 		der, err = composite.MarshalPKIXPublicKey(pk)
 	case *slhdsa.PublicKey:
 		der, err = slhdsa.MarshalPKIXPublicKey(pk)
+	case *falcon.PublicKey:
+		der, err = falcon.MarshalPKIXPublicKey(pk)
 	default:
 		return nil
 	}
@@ -81,8 +84,12 @@ func issueCert(t *testing.T, tpl, parent *x509.Certificate, subject crypto.Publi
 	t.Helper()
 	testSerial++
 	tpl.SerialNumber = big.NewInt(testSerial)
-	tpl.NotBefore = time.Now().Add(-time.Hour)
-	tpl.NotAfter = time.Now().Add(time.Hour)
+	if tpl.NotBefore.IsZero() {
+		tpl.NotBefore = time.Now().Add(-time.Hour)
+	}
+	if tpl.NotAfter.IsZero() {
+		tpl.NotAfter = time.Now().Add(time.Hour)
+	}
 	if parent == nil {
 		parent = tpl
 	}
@@ -225,7 +232,17 @@ func TestRegistry(t *testing.T) {
 	require.False(t, ok)
 
 	require.Panics(t, func() { pkixext.Register(duplicateScheme{s}) })
+	require.Panics(t, func() { pkixext.Register(renamedScheme{s}) })
+	_, ok = pkixext.SchemeByOID(renamedSchemeOID)
+	require.False(t, ok)
 }
+
+var renamedSchemeOID = asn1.ObjectIdentifier{1, 3, 9999, 98, 1}
+
+// renamedScheme has new OIDs and the name of an already registered scheme.
+type renamedScheme struct{ pkixext.Scheme }
+
+func (renamedScheme) OIDs() []asn1.ObjectIdentifier { return []asn1.ObjectIdentifier{renamedSchemeOID} }
 
 // duplicateScheme reuses the OIDs of an already registered scheme.
 type duplicateScheme struct{ pkixext.Scheme }
