@@ -71,7 +71,7 @@ func TestTLSPKI(t *testing.T) {
 	require.NoError(t, err)
 	block, _ := pem.Decode(certPEM)
 	_, err = pkixext.VerifyTLSPeer([][]byte{block.Bytes}, pkixext.TLSVerifyOptions{
-		Roots: anchors, DNSName: "127.0.0.1", KeyUsage: x509.ExtKeyUsageClientAuth,
+		Roots: anchors, DNSName: "127.0.0.1", KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
 	})
 	require.NoError(t, err)
 }
